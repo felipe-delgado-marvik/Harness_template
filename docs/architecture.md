@@ -13,7 +13,7 @@
             │               ▼
             │           runs/<run-id>/  trace.jsonl · transcript.json · result.json
             │                                │
-            │   memory_store/ (read_only) ◄──┼── dreaming (nightly)
+            │   memory_store/ (read_only) ◄──┼── dreaming (offline)
             └── _index.md in system prompt   │     phase 1: analyzer per transcript (parallel, worker model)
                                              │     phase 2: organizer: merge, MOVED stubs, links, _index.md
                                              ▼     rules.py: CONFLICT / superseded / lint (deterministic)

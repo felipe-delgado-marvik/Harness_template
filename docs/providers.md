@@ -46,7 +46,7 @@ append-only), and ignored by other providers, which rebuild the turn from the ne
 reads only its own block, so switching `provider:` never sends another vendor's options. Anthropic reads
 `fallbacks` and `context_editing`; OpenAI and Gemini merge theirs into the request / `GenerateContentConfig`.
 
-## Sources and verification (December 2026)
+## Sources and verification
 
 - Anthropic: claude-api reference bundled with Claude Code; signatures checked against `anthropic` 2.22.
 - OpenAI: developers.openai.com guides (function calling, structured outputs, reasoning) and the
@@ -55,8 +55,8 @@ reads only its own block, so switching `provider:` never sends another vendor's 
   python-genai README; field names (`parameters_json_schema`, `FinishReason`, `ThinkingLevel`,
   usage metadata) checked against `google-genai` 1.x types.
 
-Model ids and prices change. The ones in `config/harness.yaml` were read from each vendor's pricing page in
-December 2026; check them before relying on cost reports.
+Model ids change. Treat the ones in `config/harness.yaml` as examples and check them against each
+vendor's current docs.
 
 ## Adding a provider
 

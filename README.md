@@ -23,7 +23,7 @@ The core (`harness/`, `memory/`, `dreaming/`, `evals/`) stays untouched.
 
 ```
 harness-template/
-├── config/harness.yaml        ← EDIT: models per role, budgets, paths, on/off switch for every mechanism
+├── config/harness.yaml        ← EDIT: models per role, limits, paths, on/off switch for every mechanism
 ├── project/                   ← EDIT: everything domain-specific
 │   ├── __init__.py            get_project(cfg): deliverable, tools, validators, prompts, memory policy
 │   ├── tools.py               domain tools (sandboxed file access in the example)
@@ -64,7 +64,7 @@ harness-template/
 
 | Mechanism | Code | Source |
 |---|---|---|
-| **Landing gate.** The deliverable must exist at the exact path and be written during this run. If one candidate file is misplaced, it is moved there. | `harness/gates.py` | Niklaus 2026, *Don't Train the Model, Evolve the Harness* (the biggest single gain, at zero extra tokens) |
+| **Landing gate.** The deliverable must exist at the exact path and be written during this run. If one candidate file is misplaced, it is moved there. | `harness/gates.py` | Niklaus, *Don't Train the Model, Evolve the Harness* |
 | **Validation gate.** Project validators return specific errors, and the model gets them back as a numbered list. | `harness/gates.py`, `project/validators.py` | aicertguides 4.4 (retry with the specific error); Niklaus |
 | **Tool-call repair.** Broken JSON gets fixed, and repeated identical calls are detected and interrupted. | `harness/tools/repair.py` | Niklaus (`toolcall_json_repair`, loop breaking) |
 | **Code over prompt tweaks.** Every mechanism is deterministic and can be switched off. | core + `config/harness.yaml` | Niklaus (code transfers across models); RRSI (prune what doesn't pay) |
@@ -75,7 +75,7 @@ harness-template/
 | **Memory prompt.** It explains *what memory is for* instead of giving fixed rules. | `memory/prompts/guidance.md` | Anthropic, *The components of agent memory* |
 | **Dreaming.** One analyzer per transcript, then one organizer over the store. Duplicate, conflict and staleness rules are enforced in code. | `dreaming/` | Anthropic cookbook, *Dreaming with a dynamic workflow* |
 | **Untrusted transcripts.** Dreaming agents have no shell, network or project tools. | `dreaming/` | Managed Agents security notes |
-| **Locked test split.** Each eval task runs in an isolated workspace, and cost is recorded per run. | `evals/` | Meta-Harness; RRSI |
+| **Locked test split.** Each eval task runs in an isolated workspace, and usage is recorded per run. | `evals/` | Meta-Harness; RRSI |
 | **Independent judge.** It runs as a fresh instance and must quote evidence. | `evals/judge.py` | aicertguides 4.6 |
 | **Model factory.** Neutral types, with each provider's native reasoning payload replayed back to that provider. | `harness/llm/` | `docs/providers.md` |
 | **Response gate.** In chat mode the final reply goes through project validators, such as `verify_quotes`, which rejects any quoted passage that isn't in the cited file word for word. | `harness/gates.py` via `loop.py`, `harness/validators.py` | aicertguides 4.4; Niklaus (deterministic checks beat prompt rules) |
@@ -123,7 +123,7 @@ export GEMINI_API_KEY=...    # only if a role uses Gemini
 uv run python -m harness run "Write a brief on the sources in the workspace."
 ```
 
-It prints a summary with the status, number of turns, token usage, estimated cost and run directory. The
+It prints a summary with the status, number of turns, token usage and run directory. The
 deliverable lands in `output/brief.md`, and everything that happened is saved in
 `runs/<org>/<user>/<run-id>/` (`runs/default/default/...` unless you pass `--org`/`--user`):
 
@@ -131,7 +131,7 @@ deliverable lands in `output/brief.md`, and everything that happened is saved in
 |---|---|
 | `trace.jsonl` | every model response, tool call, gate result and error, timestamped |
 | `transcript.json` | the full conversation in provider-neutral form (dreaming reads this) |
-| `result.json` | status, turns, usage, cost, deliverable path |
+| `result.json` | status, turns, usage, deliverable path |
 | `tool_outputs/` | full text of any tool output that was clipped |
 
 Possible statuses:
@@ -183,11 +183,7 @@ uv run python -m dreaming                           # every user with new runs
 uv run python -m dreaming --org acme --user alice   # one user
 ```
 
-Run it after sessions, or nightly with cron:
-
-```
-0 1 * * *  cd /path/to/harness-template && uv run python -m dreaming
-```
+Run it after sessions, or on a schedule with whatever job runner you already use.
 
 Regular sessions only read memory (`memory.access: read_only`). Dreaming is the only writer, and it only
 writes each user's **personal** store (`memory_store/<org>/users/<user>/`). The **shared** store
@@ -218,12 +214,12 @@ no `{user}` are skipped, because they are shared.
 
 ```bash
 uv run python -m evals --split dev                 # tune against this
-uv run python -m evals --split dev --no-judge      # validators only, cheaper
+uv run python -m evals --split dev --no-judge      # validators only, no judge model
 uv run python -m evals --split test --unlock-test  # final check only; locked by default
 ```
 
 Results go to `evals/results/<run-id>/`. That folder holds `summary.json` (landed rate, validator pass
-rate, judge mean, cost), `results.jsonl` (one row per task, with the judge's per-criterion verdicts and
+rate, judge mean), `results.jsonl` (one row per task, with the judge's per-criterion verdicts and
 quoted evidence), a config snapshot, and every task's full trace.
 
 ### 8. Switch models or providers
@@ -239,7 +235,7 @@ models:
 
 `effort` (`low`/`medium`/`high`) is translated for each provider. Provider-specific options live under
 `provider_options.<provider>`, for example Anthropic's server-side refusal `fallbacks` and `context_editing`.
-Check model ids and prices against each vendor's docs; see `docs/providers.md`.
+Check model ids against each vendor's current docs; see `docs/providers.md`.
 
 ### 9. Switch mechanisms on or off
 
@@ -253,7 +249,7 @@ Every mechanism has a switch in `config/harness.yaml`: `gates.landing`, `gates.v
 uv run pytest
 ```
 
-All tests use fake model clients, so they need no credentials and cost nothing.
+All tests use fake model clients, so they need no credentials or network access.
 
 ---
 
@@ -279,7 +275,7 @@ Full checklist: [`docs/adapting.md`](docs/adapting.md).
 ## Extending it
 
 The template stays small on purpose. [`docs/extending.md`](docs/extending.md) lists what was left out and
-where each piece plugs in: document search and embeddings, streaming, per-user budgets, human approval of
+where each piece plugs in: document search and embeddings, streaming, per-user usage limits, human approval of
 tools, staged memory review, a web API, database sessions, OpenTelemetry, conversational evals with a
 simulated user, a Meta-Harness outer loop, more providers, and hosted memory.
 
@@ -287,7 +283,7 @@ simulated user, a Meta-Harness outer loop, more providers, and hosted memory.
 
 - The provider adapters are unit-tested against the SDKs' request and response shapes. Run one real
   session per provider before relying on them.
-- Model ids and prices in the config were taken from vendor pages in December 2026 and will change.
+- Model ids in the config are examples. Check them against each vendor's current docs.
 - The memory store and session store use `fcntl` file locks, so they run on macOS and Linux but not on Windows.
 - Dreaming turns untrusted transcripts into memory. Prompts, the memory policy, redaction, tool
   restrictions and read-only sessions reduce the risk, but they don't remove it. Review personal stores if

@@ -1,6 +1,6 @@
 # Extending the template
 
-The template ships the seams that almost every project needs and that are expensive to retrofit:
+The template ships the seams that almost every project needs and that are hard to retrofit:
 principals, sessions, chat mode, layered memory, gates. Everything below was left out on purpose. Each
 entry says where it plugs in, so adding it doesn't require touching the core in more than one place.
 
@@ -9,7 +9,7 @@ entry says where it plugs in, so adding it doesn't require touching the core in 
 | **Search over many documents (embeddings, BM25, hybrid)** | A project tool in `project/tools.py` (`search_documents(query) -> passages with file + line`) | Keep the passages citable as `[source: path]` so `verify_quotes` still works. Grep or ripgrep is enough for small corpora; add a vector index only when evals show recall problems. |
 | **Memory search beyond substring match** | Implement `memory.store.MemoryBackend` or wrap `MemoryStore.search` | Memory stays small by design (dreaming consolidates it), so substring search usually holds longer than expected. |
 | **Streaming replies** | A `create_stream()` method on the adapters in `harness/llm/*_provider.py`; `chat_turn` forwards text deltas to a callback | Run the gates on the final text as today. Show the streamed text as a draft until the response gate passes, because a failed gate means the model answers again. |
-| **Budgets and rate limits per user** | Wrap `chat_turn` / `run_session`; the cost is in `RunResult.cost_usd` and `runs/<org>/<user>/*/result.json` | Check before the call (quota left?) and record after it. Add `max_cost_usd` to `HarnessConfig` if you want the loop itself to stop. |
+| **Usage limits and rate limits per user** | Wrap `chat_turn` / `run_session`; usage is in `RunResult.usage` and `runs/<org>/<user>/*/result.json` | Check before the call (quota left?) and record after it. Add a limit to `HarnessConfig` if you want the loop itself to stop. |
 | **Human approval of risky tools** | A wrapper around `Tool.fn` in `project/tools.py` that returns `ToolResult("pending approval", is_error=True)` and records a request | The loop already handles tool errors; the approval UI lives outside the harness. |
 | **Review before memory changes go live (staging)** | Point dreaming at a staging store (`memory.path` → a `staging/` template) and promote with a copy after review | `MemoryStore` keeps versions under `.versions/`, so a diff tool only needs two folders. |
 | **Web API / multi-tenant service** | A thin FastAPI (or similar) layer: authenticate → build `Principal(org, user)` → `chat_turn(...)` | The principal must come from authentication, never from the request body. Return 409 on `SessionConflict`. Swap `FileSessionStore` for a database by implementing `SessionStore`. |
@@ -25,6 +25,6 @@ entry says where it plugs in, so adding it doesn't require touching the core in 
 
 - Add a mechanism only when an eval shows it helps, and give it a switch in `config/harness.yaml`.
 - Deterministic code beats prompt instructions for anything that can be checked: validators, redaction,
-  path scoping and budgets all belong in code.
+  path scoping and usage limits all belong in code.
 - Keep the adaptation surface at `project/` + `config/harness.yaml`. If a project needs to edit the core,
   that usually means a seam is missing; add the seam rather than the special case.

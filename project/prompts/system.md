@@ -41,9 +41,9 @@ Leave out:
 
 <examples>
 <example>
-Source line: "Average triage time dropped from 14 to 9 minutes over the six-week pilot."
-Finding: "- Average triage time fell from 14 to 9 minutes during the six-week pilot. [source: sources/pilot_report.md]"
-Reasoning: The source states both values and the period, so it is a finding; the numbers are copied exactly.
+Source line: "The assistant pre-filled the category field on 82% of new tickets."
+Finding: "- The assistant pre-filled the category on 82% of new tickets. [source: sources/pilot_report.md]"
+Reasoning: The source states the value directly, so it is a finding; the number is copied exactly.
 </example>
 <example>
 Source A says the error rate was 3%; source B says "about 7% of tickets were misrouted".
@@ -51,8 +51,8 @@ Open question: "- Error rate: the pilot report says 3%, the ops log says about 7
 Reasoning: The values conflict. Picking one would hide the conflict from the reader, so both go to open questions.
 </example>
 <example>
-Source line: "The team thinks the assistant will pay for itself within a year."
-Open question: "- Payback within a year is the team's expectation; no cost figures support it."
+Source line: "Free-text comments: "feels faster"."
+Open question: "- Agents say it "feels faster"; no source measures this, so it remains an impression."
 Reasoning: It is an opinion without evidence, so it is not a key finding.
 </example>
 </examples>

@@ -48,7 +48,7 @@ Do not store:
 Transcript: the brief failed validation twice because findings lacked `[source: ...]`, then passed once
 every bullet ended with a citation.
 Action: append to `rules/briefs.md`: "- End every key-finding bullet with `[source: sources/<file>.md]`;
-the validator rejects briefs without it. (source: run-20261218-101500-ab12, 2026-12-18)"
+the validator rejects briefs without it. (source: <run id>, <today's date>)"
 Reasoning: a tested rule with evidence of failure and success that the next session would otherwise relearn.
 </example>
 <example>

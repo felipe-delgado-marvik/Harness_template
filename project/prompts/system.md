@@ -51,8 +51,8 @@ Open question: "- Error rate: the pilot report says 3%, the ops log says about 7
 Reasoning: The values conflict. Picking one would hide the conflict from the reader, so both go to open questions.
 </example>
 <example>
-Source line: "Free-text comments: "feels faster"."
-Open question: "- Agents say it "feels faster"; no source measures this, so it remains an impression."
+Source line: "Free-text comments: 'feels faster'."
+Open question: "- Agents say it 'feels faster'; no source measures this, so it remains an impression."
 Reasoning: It is an opinion without evidence, so it is not a key finding.
 </example>
 </examples>

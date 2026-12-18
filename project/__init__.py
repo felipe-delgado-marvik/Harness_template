@@ -9,10 +9,12 @@ from pathlib import Path
 
 from harness.config import HarnessConfig
 from harness.project import Project, TaskSpec
+from harness.validators import quotes_verified
 from project.tools import make_tools
 from project.validators import make_validators
 
-PROMPT = Path(__file__).parent / "prompts" / "system.md"
+PROMPTS = Path(__file__).parent / "prompts"
+PROMPT = PROMPTS / "system.md"
 DELIVERABLE = "brief.md"
 
 
@@ -24,4 +26,7 @@ def get_project(cfg: HarnessConfig) -> Project:
         tools=make_tools(workspace, output),
         validators=make_validators(workspace),
         spec=TaskSpec(deliverable=output / DELIVERABLE, search_roots=[output]),
+        # chat mode
+        chat_system_prompt=(PROMPTS / "chat.md").read_text(),
+        response_validators=[quotes_verified(workspace)],
     )

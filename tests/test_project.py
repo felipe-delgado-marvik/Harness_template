@@ -116,3 +116,17 @@ def test_get_project_loads(tmp_path):
     assert p.spec.deliverable == tmp_path / "o" / "brief.md"
     assert {t.name for t in p.tools} == {"list_files", "read_file", "write_file"}
     assert "<deliverable>" in p.system_prompt
+
+
+def test_redact_emails_and_phones():
+    from project.redact import redact
+    assert redact("write to ana.p@firm.com or call +54 11 4567-8900") == "write to [email] or call [phone]"
+    assert redact("triage fell from 14 to 9 minutes in 2026") == "triage fell from 14 to 9 minutes in 2026"
+
+
+def test_project_exposes_policy_and_redactor(tmp_path):
+    cfg = HarnessConfig()
+    cfg.paths.workspace, cfg.paths.output = str(tmp_path / "w"), str(tmp_path / "o")
+    p = load_project(cfg)
+    assert "Never store" in p.memory_policy and p.redact("a@b.co") == "[email]"
+    assert p.response_validators and "verbatim" in p.chat_system_prompt

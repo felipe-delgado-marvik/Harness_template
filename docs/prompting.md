@@ -16,11 +16,14 @@ memory prompt follows the *Agent memory* report.
 | Untrusted content clearly delimited and named as data | Anthropic / Managed Agents security notes | `<untrusted_transcript>`, `<deliverable>` |
 | Tell the model what memory is *for*, not fixed procedures ("record only failures" hurts frontier models) | *Agent memory* report | `memory/prompts/guidance.md` |
 | Consolidation rules: re-read before edit, append, read back; conflicts never guessed; facts dated | Dreaming cookbook | `dreaming/prompts/analyzer.md`, `organizer.md`, `dreaming/rules.py` |
+| What to remember is a domain decision: the project's policy is injected as `<memory_policy>` and overrides general guidance; "when unsure, don't store" | *Agent memory* report; aicertguides 4.1 (explicit criteria) | `project/memory_policy.md`, `dreaming/prompts/default_policy.md` |
+| Grounded answers: quote verbatim and cite, or say the sources don't cover it; the claim is checked in code | aicertguides 4.1 + 4.4 | `project/prompts/chat.md` `<answer_rules>`, `harness/validators.py` |
 
 ## Things the harness does in code instead of in prompts
 
 Prompt playbooks tuned for one model often hurt another; code mechanisms transfer (Niklaus 2026). So the
-deliverable location, output validation, JSON repair, loop breaking and memory-write safety are enforced
+deliverable location, output validation, quote verification, JSON repair, loop breaking, memory-write safety,
+redaction and user isolation are enforced
 in code, and the prompts only describe the task.
 
 ## Model-specific notes

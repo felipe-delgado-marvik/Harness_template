@@ -24,6 +24,26 @@
          test.jsonl is locked (--unlock-test for the final check only)
 ```
 
+## Chat mode, principals and memory scopes
+
+```
+ authenticated request ─► Principal(org, user) ─► for_principal(cfg): fills {org}/{user} in every path
+        │
+        ▼
+ chat_turn(message, session_id) ─► SessionStore.load ─► run_agent(history + message, chat prompt)
+        │                                                  end of turn ─► response gate (e.g. verify_quotes)
+        ▼                                                  ─► <harness_feedback> with specific errors
+ SessionStore.save (version check) ─► runs/<org>/<user>/chat-*/ {transcript.json, session.json, trace.jsonl}
+
+ memory_store/<org>/users/<user>/   personal: read_only in sessions, written only by that user's dream
+ memory_store/<org>/shared/         shared:   read_only for every agent, curated by people
+
+ dreaming, per principal:  newest transcript per session (earlier turns = context only)
+                           analyzer prompt + <memory_policy> (project) ─► memory tools ─► redact() ─► personal store
+```
+
+Task mode (`run_session`) uses the same principal scoping; single-user projects run as `default/default`.
+
 ## Boundaries
 
 | Layer | Knows about | Never knows about |
@@ -31,7 +51,8 @@
 | `harness/` | neutral turns, tools, gates, config | the domain, any provider SDK (outside `harness/llm/*_provider.py`) |
 | `harness/llm/` | provider SDKs, translation to/from neutral types | tools' meaning, memory, the domain |
 | `project/` | the domain: tools, validators, deliverable, prompt | providers, memory internals |
-| `memory/` | files, locks, versions | who writes or why |
+| `memory/` | files, locks, versions, scopes | who writes or why |
+| `harness/principal.py`, `sessions.py`, `chat.py` | principals, path templates, session records | authentication (the caller builds the principal) |
 | `dreaming/` | transcripts, memory, consolidation rules | the project's tools (dreaming agents never get them) |
 | `evals/` | datasets, fixtures, judge | how the agent works inside |
 
@@ -45,7 +66,7 @@ clearing (Anthropic `context_editing`) is available as an opt-in.
 
 ## Stop conditions
 
-`done` (gates passed, deliverable written during this run) · `gate_failed` (feedback rounds exhausted) ·
+`done` (gates passed: deliverable written during this run, and/or the reply passed the response validators) · `gate_failed` (feedback rounds exhausted) ·
 `loop_detected` (same call 2 × `loop_repeat_limit` times) · `refusal` · `context_exceeded` · `max_turns` ·
 `error` (a model call failed; the trace and transcript are still saved).
 

@@ -16,7 +16,7 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 CONTEXT_BETA = "context-management-2025-06-27"
 FALLBACK_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5")
 STOP_MAP = {"end_turn": "end_turn", "stop_sequence": "end_turn", "tool_use": "tool_use",
-            "max_tokens": "max_tokens", "model_context_window_exceeded": "max_tokens",
+            "max_tokens": "max_tokens", "model_context_window_exceeded": "context_full",
             "refusal": "refusal", "pause_turn": "pause"}
 
 
@@ -31,28 +31,36 @@ class AnthropicLLM:
     def __init__(self, role_cfg: RoleCfg, max_tokens: int, client: Any = None):
         self.model = role_cfg.model
         self.effort = role_cfg.effort
-        self.options = role_cfg.provider_options
+        self.options = role_cfg.provider_options.get(self.provider, {})
         self.max_tokens = max_tokens
         self.client = client if client is not None else require_sdk("anthropic", "anthropic").Anthropic()
 
     # -- translation -------------------------------------------------------
     def _messages(self, turns: list[Turn]) -> list[dict]:
-        out = []
+        out: list[dict] = []
         for t in turns:
-            if t.role == "assistant" and t.provider == self.provider and t.native is not None:
-                out.append({"role": "assistant", "content": t.native})
-                continue
-            content = []
-            for b in t.blocks:
-                if b["type"] == "text":
-                    content.append({"type": "text", "text": b["text"]})
-                elif b["type"] == "tool_call":
-                    content.append({"type": "tool_use", "id": b["id"], "name": b["name"], "input": b["input"]})
-                elif b["type"] == "tool_result":
-                    content.append({"type": "tool_result", "tool_use_id": b["tool_call_id"],
-                                    "content": b["content"], "is_error": b["is_error"]})
-            out.append({"role": t.role, "content": content})
+            content = self._content(t)
+            if not content:
+                continue  # the API rejects empty messages
+            if out and out[-1]["role"] == t.role:
+                out[-1]["content"] = list(out[-1]["content"]) + content  # keep roles alternating
+            else:
+                out.append({"role": t.role, "content": content})
         return out
+
+    def _content(self, t: Turn) -> list:
+        if t.role == "assistant" and t.provider == self.provider and t.native is not None:
+            return list(t.native)
+        content = []
+        for b in t.blocks:
+            if b["type"] == "text":
+                content.append({"type": "text", "text": b["text"]})
+            elif b["type"] == "tool_call":
+                content.append({"type": "tool_use", "id": b["id"], "name": b["name"], "input": b["input"]})
+            elif b["type"] == "tool_result":
+                content.append({"type": "tool_result", "tool_use_id": b["tool_call_id"],
+                                "content": b["content"], "is_error": b["is_error"]})
+        return content
 
     def _system(self, system: str, memory_context: str | None) -> list[dict]:
         blocks = [{"type": "text", "text": system}]
@@ -70,6 +78,7 @@ class AnthropicLLM:
             "system": self._system(system, memory_context),
             "messages": self._messages(turns),
             "output_config": {"effort": self.effort},
+            "cache_control": {"type": "ephemeral"},  # automatic caching of the growing history
         }
         if tools:
             kwargs["tools"] = [{"name": t.name, "description": t.description,

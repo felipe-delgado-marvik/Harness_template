@@ -24,7 +24,7 @@ class RoleCfg(_Strict):
     provider: str = "anthropic"
     model: str = "claude-opus-5-5"
     effort: Effort = "high"
-    provider_options: dict[str, Any] = Field(default_factory=dict)
+    provider_options: dict[str, dict[str, Any]] = Field(default_factory=dict)  # {provider: {option: value}}
 
 
 def _worker() -> RoleCfg:

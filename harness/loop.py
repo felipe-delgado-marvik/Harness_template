@@ -4,6 +4,7 @@ Provider-agnostic and domain-agnostic. History is append-only.
 """
 from __future__ import annotations
 
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -22,10 +23,12 @@ from memory import MemoryStore, memory_tools
 
 MEMORY_GUIDANCE = Path(__file__).resolve().parent.parent / "memory" / "prompts" / "guidance.md"
 
-Status = Literal["done", "gate_failed", "max_turns", "loop_detected", "refusal"]
+Status = Literal["done", "gate_failed", "max_turns", "loop_detected", "refusal", "context_exceeded", "error"]
 
 LOOP_MESSAGE = ("You have made this identical call {n} times in a row; the result will not change. "
                 "Try a different approach or a different tool.")
+MALFORMED_MESSAGE = ("Your last tool call was malformed and was not executed. Re-issue it as one valid function call "
+                     "whose arguments are a JSON object matching the tool's schema.")
 
 
 @dataclass
@@ -37,18 +40,20 @@ class RunResult:
     deliverable: Path | None
     run_dir: Path
     history: list[Turn] = field(default_factory=list, repr=False)
+    error: str | None = None
 
     def summary(self) -> dict:
-        return {"status": self.status, "turns": self.turns, "usage": asdict(self.usage),
+        return {"status": self.status, "error": self.error, "turns": self.turns, "usage": asdict(self.usage),
                 "cost_usd": round(self.cost_usd, 6), "deliverable": str(self.deliverable) if self.deliverable else None,
                 "run_dir": str(self.run_dir)}
 
 
-def _gates(spec: TaskSpec, validators: list[Validator], cfg: HarnessConfig, tracer: Tracer) -> GateResult:
+def _gates(spec: TaskSpec, validators: list[Validator], cfg: HarnessConfig, tracer: Tracer,
+           since: float) -> GateResult:
     if spec.deliverable is None:
         return GateResult(True)
     if cfg.gates.landing:
-        landed = landing_gate(spec.deliverable, spec.search_roots)
+        landed = landing_gate(spec.deliverable, spec.search_roots, since=since)
         tracer.event("gate", name="landing", ok=landed.ok, message=landed.message, actions=landed.actions)
         if not landed.ok:
             return landed
@@ -67,61 +72,74 @@ def run_agent(task: str, *, system: str, memory_context: str | None, registry: T
     detector = LoopDetector(cfg.loop_repeat_limit)
     usage = Usage()
     status: Status = "max_turns"
+    error: str | None = None
     feedback_rounds = 0
     turn_no = 0
+    started = time.time()
 
-    for turn_no in range(1, cfg.max_turns + 1):
-        resp = llm.create(system=system, turns=list(turns), tools=tools, memory_context=memory_context)
-        usage.add(resp.usage)
-        tracer.event("model_response", turn=turn_no, stop_reason=resp.stop_reason, blocks=resp.blocks,
-                     usage=asdict(resp.usage), model=resp.model)
-        turns.append(resp.turn())
+    try:
+        for turn_no in range(1, cfg.max_turns + 1):
+            resp = llm.create(system=system, turns=list(turns), tools=tools, memory_context=memory_context)
+            usage.add(resp.usage)
+            tracer.event("model_response", turn=turn_no, stop_reason=resp.stop_reason, blocks=resp.blocks,
+                         usage=asdict(resp.usage), model=resp.model)
+            if resp.blocks or resp.native:  # empty assistant turns are rejected by providers on replay
+                turns.append(resp.turn())
 
-        if resp.stop_reason == "refusal":
-            status = "refusal"
-            break
-
-        if resp.tool_calls:
-            results, looping = [], False
-            for i, tc in enumerate(resp.tool_calls):
-                key_input = tc["input"] if isinstance(tc["input"], dict) else {"raw": str(tc["input"])}
-                n = detector.record(tc["name"], key_input)
-                if n >= cfg.loop_repeat_limit:
-                    content, is_error = LOOP_MESSAGE.format(n=n), True
-                    looping = looping or n >= 2 * cfg.loop_repeat_limit
-                else:
-                    r = registry.execute(tc["name"], tc["input"])
-                    content = ctx.clip(r.content, tracer.run_dir / "tool_outputs" / f"{turn_no}-{i}.txt")
-                    is_error = r.is_error
-                tracer.event("tool_call", turn=turn_no, name=tc["name"], input=tc["input"],
-                             is_error=is_error, result=content)
-                results.append(tool_result_block(tc["id"], tc["name"], content, is_error))
-            turns.append(Turn("user", results))  # all results of one turn in ONE user message
-            if looping:
-                status = "loop_detected"
+            if resp.stop_reason == "refusal":
+                status = "refusal"
                 break
-            continue
+            if resp.stop_reason == "context_full":
+                status = "context_exceeded"
+                break
 
-        if resp.stop_reason == "max_tokens":
-            turns.append(Turn("user", [text_block("Continue from where you stopped.")]))
-            continue
-        if resp.stop_reason == "pause":
-            continue
+            if resp.tool_calls:
+                results, looping = [], False
+                for i, tc in enumerate(resp.tool_calls):
+                    key_input = tc["input"] if isinstance(tc["input"], dict) else {"raw": str(tc["input"])}
+                    n = detector.record(tc["name"], key_input)
+                    if n >= cfg.loop_repeat_limit:
+                        content, is_error = LOOP_MESSAGE.format(n=n), True
+                        looping = looping or n >= 2 * cfg.loop_repeat_limit
+                    else:
+                        r = registry.execute(tc["name"], tc["input"])
+                        content = ctx.clip(r.content, tracer.run_dir / "tool_outputs" / f"{turn_no}-{i}.txt")
+                        is_error = r.is_error
+                    tracer.event("tool_call", turn=turn_no, name=tc["name"], input=tc["input"],
+                                 is_error=is_error, result=content)
+                    results.append(tool_result_block(tc["id"], tc["name"], content, is_error))
+                turns.append(Turn("user", results))  # all results of one turn in ONE user message
+                if looping:
+                    status = "loop_detected"
+                    break
+                continue
 
-        gate = _gates(spec, validators, cfg, tracer)
-        if gate.ok:
-            status = "done"
+            if resp.stop_reason == "malformed":
+                turns.append(Turn("user", [text_block(MALFORMED_MESSAGE)]))
+                continue
+            if resp.stop_reason == "max_tokens":
+                turns.append(Turn("user", [text_block("Continue from where you stopped.")]))
+                continue
+            if resp.stop_reason == "pause":
+                continue
+
+            gate = _gates(spec, validators, cfg, tracer, since=started)
+            if gate.ok:
+                status = "done"
+                break
+            if feedback_rounds < cfg.gates.max_feedback_rounds:
+                feedback_rounds += 1
+                turns.append(Turn("user", [text_block(f"<harness_feedback>\n{gate.message}\n</harness_feedback>")]))
+                continue
+            status = "gate_failed"
             break
-        if feedback_rounds < cfg.gates.max_feedback_rounds:
-            feedback_rounds += 1
-            turns.append(Turn("user", [text_block(f"<harness_feedback>\n{gate.message}\n</harness_feedback>")]))
-            continue
-        status = "gate_failed"
-        break
+    except Exception as e:  # noqa: BLE001 - a failed model call must not lose the trace
+        status, error = "error", f"{type(e).__name__}: {e}"
+        tracer.event("error", turn=turn_no, error=error)
 
     deliverable = spec.deliverable if status == "done" and spec.deliverable else None
     result = RunResult(status, turn_no, usage, estimate_cost(usage, llm.model, cfg.prices), deliverable,
-                       tracer.run_dir, turns)
+                       tracer.run_dir, turns, error)
     tracer.save_transcript([t.to_dict() for t in turns])
     tracer.save_result(result.summary())
     tracer.event("run_end", **result.summary())

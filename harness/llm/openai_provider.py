@@ -25,7 +25,7 @@ class OpenAILLM:
     def __init__(self, role_cfg: RoleCfg, max_tokens: int, client: Any = None):
         self.model = role_cfg.model
         self.effort = role_cfg.effort
-        self.options = role_cfg.provider_options
+        self.options = role_cfg.provider_options.get(self.provider, {})
         self.max_tokens = max_tokens
         self.client = client if client is not None else require_sdk("openai", "openai").OpenAI()
 

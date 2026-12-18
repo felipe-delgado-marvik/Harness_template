@@ -11,7 +11,7 @@ TOOLS = [ToolSpec("echo", "Echo.", {"type": "object", "properties": {}, "require
 def _llm(model="claude-opus-5-5", response=None, parsed=None, **opts):
     response = response or anthropic_response([Obj(type="text", text="ok")])
     client, plain, beta, parse = anthropic_client(response, parsed)
-    llm = AnthropicLLM(RoleCfg(model=model, effort="high", provider_options=opts), 16000, client=client)
+    llm = AnthropicLLM(RoleCfg(model=model, effort="high", provider_options={"anthropic": opts}), 16000, client=client)
     return llm, plain, beta, parse
 
 

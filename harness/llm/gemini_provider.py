@@ -24,7 +24,7 @@ class GeminiLLM:
         self.types = self.genai.types
         self.model = role_cfg.model
         self.effort = role_cfg.effort
-        self.options = role_cfg.provider_options
+        self.options = role_cfg.provider_options.get(self.provider, {})
         self.max_tokens = max_tokens
         self.client = client if client is not None else self.genai.Client()
 
@@ -32,8 +32,11 @@ class GeminiLLM:
         T = self.types
         contents = []
         for t in turns:
+            role = "model" if t.role == "assistant" else "user"
             if t.role == "assistant" and t.provider == self.provider and t.native is not None:
-                contents.append(T.Content.model_validate(t.native))
+                native = T.Content.model_validate(t.native)
+                if native.parts:
+                    contents.append(native)
                 continue
             parts = []
             for b in t.blocks:
@@ -45,7 +48,12 @@ class GeminiLLM:
                     key = "error" if b["is_error"] else "result"
                     parts.append(T.Part(function_response=T.FunctionResponse(
                         id=b["tool_call_id"], name=b["name"], response={key: b["content"]})))
-            contents.append(T.Content(role="model" if t.role == "assistant" else "user", parts=parts))
+            if not parts:
+                continue  # the API rejects contents with no parts
+            if contents and contents[-1].role == role and not (t.role == "assistant"):
+                contents[-1] = T.Content(role=role, parts=list(contents[-1].parts) + parts)
+            else:
+                contents.append(T.Content(role=role, parts=parts))
         return contents
 
     def _config(self, system: str, **extra):
@@ -86,6 +94,8 @@ class GeminiLLM:
         blocked = resp.prompt_feedback is not None and resp.prompt_feedback.block_reason is not None
         if blocked or cand is None or finish in REFUSAL_REASONS:
             stop = "refusal"
+        elif finish == "MALFORMED_FUNCTION_CALL":
+            stop = "malformed"
         elif finish == "MAX_TOKENS":
             stop = "max_tokens"
         elif any(b["type"] == "tool_call" for b in blocks):

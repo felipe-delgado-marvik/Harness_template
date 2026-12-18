@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 MAX_RESULT_CHARS = 2000
@@ -41,5 +42,5 @@ def render_transcript(path: Path) -> str:
                 flag = " (error)" if b.get("is_error") else ""
                 content = b["content"][:MAX_RESULT_CHARS]
                 lines.append(f"TOOL RESULT{flag} {b.get('name', '')}: {content}")
-    body = "\n".join(lines).replace(CLOSE, "&lt;/untrusted_transcript&gt;")
+    body = re.sub(r"</\s*untrusted_transcript\s*>", "&lt;/untrusted_transcript&gt;", "\n".join(lines), flags=re.I)
     return f'<untrusted_transcript run="{Path(path).parent.name}">\n{body}\n{CLOSE}\n'

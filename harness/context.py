@@ -5,6 +5,7 @@ disk); earlier turns are never edited, which preserved-thinking models require.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from harness.config import HarnessConfig
@@ -22,7 +23,8 @@ class ContextManager:
     def memory_context(self, index: str | None) -> str | None:
         if not index or not self.cfg.memory.inject_index:
             return None
-        return f"<memory_index>\n{index}\n</memory_index>"
+        safe = re.sub(r"</\s*memory_index\s*>", "&lt;/memory_index&gt;", index, flags=re.IGNORECASE)
+        return f"<memory_index>\n{safe}\n</memory_index>"
 
     def clip(self, text: str, overflow_path: Path) -> str:
         limit = self.cfg.tool_result_max_chars

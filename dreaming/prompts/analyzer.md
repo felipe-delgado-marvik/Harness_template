@@ -27,8 +27,9 @@ Do not store:
 - Small files, one topic each, at paths like `rules/<topic>.md`, `facts/<topic>.md`, `traps/<topic>.md`.
   Link related files with [[path-without-.md]].
 - Every entry carries its source and date: `(source: <run id>, <YYYY-MM-DD>)`.
-- Prefer `memory_append` to add to a file. Before `memory_write` on an existing file, re-read it with
-  `memory_view` in the same step, and read it back afterwards: other analyzers may be writing at the same time.
+- Prefer `memory_append` to add to a file. To rewrite an existing file, read it with `memory_view` and pass
+  the sha256 it shows to `memory_write`; other analyzers write at the same time, and if the file changed the
+  write is refused — read it again, merge, and retry.
 - Conflicts: if the transcript shows a stored fact is wrong, keep the later correction and mark the old line
   `~~old text~~ (superseded YYYY-MM-DD by <run id>)`. If you cannot tell which is right, write a block that
   starts with `CONFLICT:` and lists both claims with their sources and dates. Never guess.

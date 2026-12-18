@@ -21,7 +21,7 @@ Install the SDK you need: `uv sync --extra openai`, `--extra gemini` or `--extra
 | text | `{"type": "text", "text"}` |
 | tool call | `{"type": "tool_call", "id", "name", "input"}` |
 | tool result | `{"type": "tool_result", "tool_call_id", "name", "content", "is_error"}` |
-| stop reason | `end_turn`, `tool_use`, `max_tokens`, `refusal`, `pause` |
+| stop reason | `end_turn`, `tool_use`, `max_tokens`, `refusal`, `pause`, `malformed`, `context_full` |
 | usage | `input_tokens` (uncached), `output_tokens` (incl. reasoning), `cache_read_tokens`, `cache_write_tokens` |
 
 Every assistant turn also stores `native`, the provider's raw payload. It is replayed verbatim to the
@@ -42,8 +42,9 @@ append-only), and ignored by other providers, which rebuild the turn from the ne
 | truncation | `max_tokens` | `status == "incomplete"`, reason `max_output_tokens` | `finish_reason == MAX_TOKENS` |
 | structured output | `messages.parse(output_format=Model)` | `responses.parse(text_format=Model)` | `response_schema=Model`, `response.parsed` |
 
-`provider_options` are passed through: Anthropic reads `fallbacks` and `context_editing`; OpenAI and
-Gemini merge them into the request / `GenerateContentConfig` as-is.
+`provider_options` are keyed by provider (`{anthropic: {...}, openai: {...}, gemini: {...}}`); each adapter
+reads only its own block, so switching `provider:` never sends another vendor's options. Anthropic reads
+`fallbacks` and `context_editing`; OpenAI and Gemini merge theirs into the request / `GenerateContentConfig`.
 
 ## Sources and verification (December 2026)
 

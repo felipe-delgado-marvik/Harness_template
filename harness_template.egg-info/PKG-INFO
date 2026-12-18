@@ -3,13 +3,13 @@ Name: harness-template
 Version: 0.1.0
 Summary: Generic, research-backed agent harness with file-based memory and dreaming.
 Requires-Python: >=3.11
-Requires-Dist: anthropic>=1.0
+Requires-Dist: anthropic>=2.22
 Requires-Dist: pydantic>=2.6
 Requires-Dist: pyyaml>=6.0
 Provides-Extra: openai
-Requires-Dist: openai>=2.0; extra == "openai"
+Requires-Dist: openai>=3.73; extra == "openai"
 Provides-Extra: gemini
-Requires-Dist: google-genai>=1.0; extra == "gemini"
+Requires-Dist: google-genai>=3.11; extra == "gemini"
 Provides-Extra: all
-Requires-Dist: openai>=2.0; extra == "all"
-Requires-Dist: google-genai>=1.0; extra == "all"
+Requires-Dist: openai>=3.73; extra == "all"
+Requires-Dist: google-genai>=3.11; extra == "all"

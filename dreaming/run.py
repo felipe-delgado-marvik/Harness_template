@@ -48,7 +48,14 @@ def _transcript_tool(path: Path) -> Tool:
                 _NoInput, lambda _: render_transcript(path))
 
 
-def _analyze(path: Path, store: MemoryStore, llm: LLMClient, cfg: HarnessConfig, dream_dir: Path) -> RunResult:
+def _analyze(path: Path, store: MemoryStore, llm: LLMClient, cfg: HarnessConfig, dream_dir: Path) -> RunResult | None:
+    try:
+        return _analyze_one(path, store, llm, cfg, dream_dir)
+    except Exception:  # noqa: BLE001 - one bad transcript must not abort the dream; it stays pending
+        return None
+
+
+def _analyze_one(path: Path, store: MemoryStore, llm: LLMClient, cfg: HarnessConfig, dream_dir: Path) -> RunResult:
     today = date.today().isoformat()
     task = (f"Analyze session transcript {path.parent.name} and consolidate what it teaches into the memory store. "
             f"Today is {today}; cite the run id '{path.parent.name}' as the source of anything you record. "
@@ -70,7 +77,7 @@ def dream(cfg: HarnessConfig, llm: LLMClient | None = None, batch_size: int = 20
 
     llm = llm or make_llm(cfg.models.worker, cfg.max_tokens)
     dream_dir = new_run_dir(runs, prefix="dream")
-    results: list[tuple[Path, RunResult]] = []
+    results: list[tuple[Path, RunResult | None]] = []
     for i in range(0, len(pending), batch_size):
         batch = pending[i:i + batch_size]
         with ThreadPoolExecutor(max_workers=len(batch)) as pool:
@@ -84,6 +91,6 @@ def dream(cfg: HarnessConfig, llm: LLMClient | None = None, batch_size: int = 20
                           registry=ToolRegistry(memory_tools(store)), spec=TaskSpec(None), validators=[],
                           llm=llm, cfg=cfg, tracer=Tracer(dream_dir / "organize"))
 
-    mark_processed(state, [p for p, r in results if r.status == "done"])
-    cost = sum(r.cost_usd for _, r in results) + organizer.cost_usd
+    mark_processed(state, [p for p, r in results if r is not None and r.status == "done"])
+    cost = sum(r.cost_usd for _, r in results if r is not None) + organizer.cost_usd
     return DreamReport(len(results), 0, before, lint_report(store), cost, dream_dir)

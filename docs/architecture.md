@@ -45,5 +45,9 @@ clearing (Anthropic `context_editing`) is available as an opt-in.
 
 ## Stop conditions
 
-`done` (gates passed) · `gate_failed` (feedback rounds exhausted) · `loop_detected` (same call
-2 × `loop_repeat_limit` times) · `refusal` · `max_turns`.
+`done` (gates passed, deliverable written during this run) · `gate_failed` (feedback rounds exhausted) ·
+`loop_detected` (same call 2 × `loop_repeat_limit` times) · `refusal` · `context_exceeded` · `max_turns` ·
+`error` (a model call failed; the trace and transcript are still saved).
+
+Anthropic requests use automatic prompt caching of the growing history (`cache_control` at the top level),
+so a long session pays the cached rate for earlier turns.

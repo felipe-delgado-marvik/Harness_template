@@ -86,4 +86,4 @@ def test_memory_view_listing_and_file(rw):
     rw.write("a.md", "content")
     view = {t.name: t for t in memory_tools(rw)}["memory_view"]
     assert "a.md" in view.fn(view.input_model(path=None))
-    assert view.fn(view.input_model(path="a.md")) == "content"
+    assert view.fn(view.input_model(path="a.md")).startswith("content\n\n[sha256: ")

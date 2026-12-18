@@ -13,7 +13,7 @@ from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel
 
-StopReason = Literal["end_turn", "tool_use", "max_tokens", "refusal", "pause"]
+StopReason = Literal["end_turn", "tool_use", "max_tokens", "refusal", "pause", "malformed", "context_full"]
 
 
 def text_block(text: str) -> dict:

@@ -18,6 +18,8 @@ class SearchIn(BaseModel):
 class WriteIn(BaseModel):
     path: str = Field(description="Memory file path (.md). Overwrites it; the previous version is kept.")
     content: str
+    expected_sha256: str | None = Field(
+        description="The sha256 that memory_view showed when you read this file; null when creating a new file.")
 
 
 class AppendIn(BaseModel):
@@ -30,15 +32,15 @@ def memory_tools(store: MemoryStore) -> list[Tool]:
         if i.path is None:
             files = store.list()
             return "\n".join(files) if files else "(memory is empty)"
-        return store.read(i.path)
+        return f"{store.read(i.path)}\n\n[sha256: {store.sha(i.path)}]"
 
     def search(i: SearchIn) -> str:
         hits = store.search(i.query)
         return "\n".join(f"{p}:{n}: {line}" for p, n, line in hits) or "(no matches)"
 
     def write(i: WriteIn) -> str:
-        store.write(i.path, i.content)
-        return f"Wrote {i.path} ({len(i.content)} chars). Read it back if another agent may be editing it."
+        store.write(i.path, i.content, expected_sha256=i.expected_sha256)
+        return f"Wrote {i.path} ({len(i.content)} chars). New sha256: {store.sha(i.path)}"
 
     def append(i: AppendIn) -> str:
         store.append(i.path, i.text)
@@ -50,7 +52,8 @@ def memory_tools(store: MemoryStore) -> list[Tool]:
     ]
     if store.access == "read_write":
         tools += [
-            Tool("memory_write", "Create or replace a memory file. Re-read it first if it already exists.", WriteIn, write),
+            Tool("memory_write", "Create or replace a memory file. Pass the sha256 from your latest memory_view of it "
+                 "(null for a new file); the write is refused if another agent changed it meanwhile.", WriteIn, write),
             Tool("memory_append", "Append lines to a memory file without rewriting it.", AppendIn, append),
         ]
     return tools

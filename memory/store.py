@@ -3,12 +3,14 @@
 - path-addressed markdown files, small and linked with [[slug]], plus _index.md
 - read_only by default for regular sessions (untrusted input cannot rewrite memory)
 - every overwrite keeps the previous version under .versions/ (no silent loss)
-- writes are locked, atomic and read back, so concurrent dreaming agents do not
+- writes are locked and atomic; `write(..., expected_sha256=...)` rejects a write when the
+  file changed since the writer read it, so parallel dreaming agents cannot silently
   overwrite each other (the cookbook's concurrent-writer rules, enforced in code)
 """
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import os
 import tempfile
 from contextlib import contextmanager
@@ -19,6 +21,17 @@ from typing import Literal, Protocol
 MAX_BYTES = 100_000          # Managed Agents limit per memory (~25k tokens)
 INDEX = "_index.md"
 HIDDEN = (".versions", ".locks")
+
+
+class ConflictError(Exception):
+    """The file changed between the writer's read and its write."""
+
+
+def sha256(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+_ANY = object()
 
 
 class MemoryBackend(Protocol):
@@ -78,8 +91,6 @@ class MemoryStore:
         with os.fdopen(fd, "w") as f:
             f.write(content)
         os.replace(tmp, target)
-        if target.read_text() != content:  # read back
-            raise RuntimeError(f"Read-back mismatch after writing {rel}; another writer may have interfered.")
 
     # -- API ---------------------------------------------------------------
     def list(self) -> list[str]:
@@ -95,19 +106,32 @@ class MemoryStore:
             raise FileNotFoundError(f"No memory file at {path}. Use memory_view with no path to list files.")
         return target.read_text()
 
-    def write(self, path: str, content: str) -> None:
+    def sha(self, path: str) -> str | None:
+        target = self._resolve(path)
+        return sha256(target.read_text()) if target.is_file() else None
+
+    def write(self, path: str, content: str, expected_sha256: str | None | object = _ANY) -> None:
+        """Overwrite a file. With `expected_sha256` (None = must not exist yet), the write is
+        rejected if the file changed since it was read (optimistic concurrency)."""
         self._require_write()
         target = self._resolve(path)
-        with self._lock(path):
-            self._atomic_write(target, path, content)
+        rel = str(target.relative_to(self.root.resolve()))
+        with self._lock(rel):
+            if expected_sha256 is not _ANY:
+                current = sha256(target.read_text()) if target.is_file() else None
+                if current != expected_sha256:
+                    raise ConflictError(f"{path} changed since you read it (or already exists). Re-read it with "
+                                        "memory_view, merge your change into the current content, and write again.")
+            self._atomic_write(target, rel, content)
 
     def append(self, path: str, text: str) -> None:
         self._require_write()
         target = self._resolve(path)
-        with self._lock(path):
+        rel = str(target.relative_to(self.root.resolve()))
+        with self._lock(rel):
             current = target.read_text() if target.exists() else ""
             sep = "" if not current or current.endswith("\n") else "\n"
-            self._atomic_write(target, path, f"{current}{sep}{text.rstrip(chr(10))}\n")
+            self._atomic_write(target, rel, f"{current}{sep}{text.rstrip(chr(10))}\n")
 
     def index(self) -> str:
         p = self.root / INDEX
@@ -116,7 +140,7 @@ class MemoryStore:
     def search(self, query: str, limit: int = 20) -> list[tuple[str, int, str]]:
         q, hits = query.lower(), []
         for rel in self.list():
-            for n, line in enumerate((self.root / rel).read_text().splitlines(), 1):
+            for n, line in enumerate(self._resolve(rel).read_text().splitlines(), 1):
                 if q in line.lower():
                     hits.append((rel, n, line.strip()))
                     if len(hits) >= limit:

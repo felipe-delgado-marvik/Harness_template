@@ -30,6 +30,7 @@ class EvalTask(BaseModel):
     task: str
     fixture: str
     rubric: list[str]
+    fixture_dir: str | None = None
 
 
 @dataclass
@@ -52,6 +53,35 @@ def _mean(xs: list[float]) -> float:
     return sum(xs) / len(xs) if xs else 0.0
 
 
+def _run_task(t: EvalTask, cfg: HarnessConfig, out_dir: Path, llm: LLMClient | None,
+              judge_llm: LLMClient | None, use_judge: bool) -> dict:
+    task_dir = out_dir / t.id
+    shutil.copytree(Path(t.fixture_dir), task_dir / "workspace")
+    tcfg = cfg.model_copy(deep=True)
+    tcfg.paths.workspace = str(task_dir / "workspace")
+    tcfg.paths.output = str(task_dir / "output")
+    tcfg.paths.runs = str(task_dir / "runs")
+    row = {"task_id": t.id, "status": "error", "landed": False, "validator_errors": [],
+           "judge_score": 0.0 if use_judge else None, "judge": None, "cost_usd": 0.0, "turns": 0,
+           "run_dir": None, "error": None}
+    try:
+        result = run_session(t.task, tcfg, llm=llm)
+        row.update(status=result.status, error=result.error, cost_usd=result.cost_usd, turns=result.turns,
+                   run_dir=str(result.run_dir))
+        project = load_project(tcfg)
+        deliverable = project.spec.deliverable
+        row["landed"] = bool(deliverable and deliverable.exists() and deliverable.stat().st_size > 0)
+        if row["landed"]:
+            for v in project.validators:
+                row["validator_errors"].extend(v(deliverable))
+            if use_judge:
+                verdict = judge(deliverable.read_text(), t.rubric, judge_llm)
+                row.update(judge_score=verdict.score, judge=verdict.model_dump())
+    except Exception as e:  # noqa: BLE001 - one failing task must not discard the others
+        row["error"] = f"{type(e).__name__}: {e}"
+    return row
+
+
 def run_eval(split: Literal["dev", "test"], cfg: HarnessConfig, llm: LLMClient | None = None,
              judge_llm: LLMClient | None = None, use_judge: bool = True, unlock_test: bool = False,
              datasets_dir: Path = ROOT / "datasets", fixtures_dir: Path = ROOT / "fixtures",
@@ -59,6 +89,8 @@ def run_eval(split: Literal["dev", "test"], cfg: HarnessConfig, llm: LLMClient |
     if split == "test" and not unlock_test:
         raise PermissionError("The test split is locked. Tune on dev; pass --unlock-test only for the final check.")
     tasks = load_tasks(Path(datasets_dir) / f"{split}.jsonl")
+    for t in tasks:
+        t.fixture_dir = str(Path(fixtures_dir) / t.fixture)
     run_id = f"{split}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
     out_dir = Path(results_root) / run_id
     out_dir.mkdir(parents=True)
@@ -67,33 +99,13 @@ def run_eval(split: Literal["dev", "test"], cfg: HarnessConfig, llm: LLMClient |
         judge_llm = make_llm(cfg.models.judge, cfg.max_tokens)
 
     rows = []
+    results_file = out_dir / "results.jsonl"
     for t in tasks:
-        task_dir = out_dir / t.id
-        shutil.copytree(Path(fixtures_dir) / t.fixture, task_dir / "workspace")
-        tcfg = cfg.model_copy(deep=True)
-        tcfg.paths.workspace = str(task_dir / "workspace")
-        tcfg.paths.output = str(task_dir / "output")
-        tcfg.paths.runs = str(task_dir / "runs")
-        result = run_session(t.task, tcfg, llm=llm)
-        deliverable = load_project(tcfg).spec.deliverable
-        landed = bool(deliverable and deliverable.exists() and deliverable.stat().st_size > 0)
-        errors: list[str] = []
-        verdict = None
-        if landed:
-            for v in load_project(tcfg).validators:
-                errors.extend(v(deliverable))
-            if use_judge:
-                verdict = judge(deliverable.read_text(), t.rubric, judge_llm)
-        rows.append({
-            "task_id": t.id, "status": result.status, "landed": landed, "validator_errors": errors,
-            "judge_score": verdict.score if verdict else (0.0 if use_judge else None),
-            "judge": verdict.model_dump() if verdict else None,
-            "cost_usd": result.cost_usd, "turns": result.turns, "run_dir": str(result.run_dir),
-        })
+        row = _run_task(t, cfg, out_dir, llm, judge_llm, use_judge)
+        rows.append(row)
+        with results_file.open("a") as f:  # written per task: a crash keeps finished rows
+            f.write(json.dumps(row) + "\n")
 
-    with (out_dir / "results.jsonl").open("w") as f:
-        for r in rows:
-            f.write(json.dumps(r) + "\n")
     summary = EvalSummary(
         run_id=run_id, split=split, n=len(rows),
         landed_rate=_mean([float(r["landed"]) for r in rows]),

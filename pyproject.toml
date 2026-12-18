@@ -1,0 +1,28 @@
+[project]
+name = "harness-template"
+version = "0.1.0"
+description = "Generic, research-backed agent harness with file-based memory and dreaming."
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic>=1.0",
+    "pydantic>=2.6",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+openai = ["openai>=2.0"]
+gemini = ["google-genai>=1.0"]
+all = ["openai>=2.0", "google-genai>=1.0"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools.packages.find]
+include = ["harness*", "memory*", "dreaming*", "evals*", "project*"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"

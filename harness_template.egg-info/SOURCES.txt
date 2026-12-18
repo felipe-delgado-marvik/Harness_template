@@ -1,0 +1,6 @@
+pyproject.toml
+harness_template.egg-info/PKG-INFO
+harness_template.egg-info/SOURCES.txt
+harness_template.egg-info/dependency_links.txt
+harness_template.egg-info/requires.txt
+harness_template.egg-info/top_level.txt

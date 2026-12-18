@@ -1,1 +1,10 @@
 .superpowers/
+.venv/
+__pycache__/
+*.pyc
+runs/
+output/
+evals/results/
+memory_store/.versions/
+*.lock
+.dreaming_state.json

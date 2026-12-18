@@ -1,0 +1,13 @@
+anthropic>=1.0
+pydantic>=2.6
+pyyaml>=6.0
+
+[all]
+openai>=2.0
+google-genai>=1.0
+
+[gemini]
+google-genai>=1.0
+
+[openai]
+openai>=2.0

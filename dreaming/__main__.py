@@ -3,6 +3,7 @@ import argparse
 
 from dreaming.run import dream
 from harness.config import load_config
+from harness.principal import Principal
 
 
 def main() -> None:
@@ -10,11 +11,15 @@ def main() -> None:
     parser.add_argument("--config", default="config/harness.yaml")
     parser.add_argument("--dry-run", action="store_true", help="list pending transcripts and lint; call no model")
     parser.add_argument("--batch-size", type=int, default=20)
+    parser.add_argument("--org", default="default")
+    parser.add_argument("--user", default=None, help="dream for one user only (default: every user with runs)")
     args = parser.parse_args()
-    r = dream(load_config(args.config), batch_size=args.batch_size, dry_run=args.dry_run)
-    print(f"analyzed: {r.analyzed}  pending: {r.pending}  cost: ${r.cost_usd:.4f}  run: {r.run_dir}")
-    print("lint before:\n" + r.lint_before.to_text())
-    print("lint after:\n" + r.lint_after.to_text())
+    principal = Principal(args.org, args.user) if args.user else None
+    r = dream(load_config(args.config), principal=principal, batch_size=args.batch_size, dry_run=args.dry_run)
+    print(f"total analyzed: {r.analyzed}  pending: {r.pending}  cost: ${r.cost_usd:.4f}")
+    for who, pr in r.per_principal.items():
+        print(f"\n[{who}] analyzed: {pr.analyzed}  pending: {pr.pending}  run: {pr.run_dir}")
+        print("lint after:\n" + pr.lint_after.to_text())
 
 
 if __name__ == "__main__":

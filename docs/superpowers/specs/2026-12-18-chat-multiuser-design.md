@@ -1,6 +1,6 @@
 # Design: chat mode, sessions, principals, project memory policy, quote verification
 
-Date: 2026-12-18 · Status: approved in conversation ("dale, avanzá con esas cinco")
+Date: 2026-12-18 · Status: approved
 
 ## Intent
 

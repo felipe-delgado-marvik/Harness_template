@@ -45,10 +45,10 @@ Do not store:
 
 <examples>
 <example>
-Transcript: the brief failed validation twice because findings lacked `[source: ...]`, then passed once
-every bullet ended with a citation.
-Action: append to `rules/briefs.md`: "- End every key-finding bullet with `[source: sources/<file>.md]`;
-the validator rejects briefs without it. (source: <run id>, <today's date>)"
+Transcript: the reply failed a validator twice with the same error, then passed once the agent changed
+how it formatted one element.
+Action: append to `rules/<topic>.md`: "- <the formatting rule that made it pass>; the validator rejects
+replies without it. (source: <run id>, <today's date>)"
 Reasoning: a tested rule with evidence of failure and success that the next session would otherwise relearn.
 </example>
 <example>

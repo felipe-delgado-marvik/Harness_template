@@ -1,0 +1,49 @@
+# Architecture
+
+```
+                 config/harness.yaml (models per role, switches)        project/ (tools, validators,
+                              │                                          deliverable, prompt)
+                              ▼                                                   │
+ task ──► run_session ──► run_agent loop ──────────────────────────────────────◄─┘
+            │               │  1. llm.create(system, turns, tools, memory_index)    ◄── harness/llm factory
+            │               │  2. tool calls → registry (repair, validate, never raise)
+            │               │     → loop detector → clip long output → ONE user turn
+            │               │  3. end of turn → landing gate → validation gate
+            │               │     → <harness_feedback> with specific errors (bounded)
+            │               ▼
+            │           runs/<run-id>/  trace.jsonl · transcript.json · result.json
+            │                                │
+            │   memory_store/ (read_only) ◄──┼── dreaming (nightly)
+            └── _index.md in system prompt   │     phase 1: analyzer per transcript (parallel, worker model)
+                                             │     phase 2: organizer: merge, MOVED stubs, links, _index.md
+                                             ▼     rules.py: CONFLICT / superseded / lint (deterministic)
+                                     next session reads the improved memory
+
+ evals/: dev.jsonl ─► copy fixture → run_session → landed? validators? judge (fresh instance)
+                       → evals/results/<run-id>/{results.jsonl, summary.json, config.snapshot.yaml, traces}
+         test.jsonl is locked (--unlock-test for the final check only)
+```
+
+## Boundaries
+
+| Layer | Knows about | Never knows about |
+|---|---|---|
+| `harness/` | neutral turns, tools, gates, config | the domain, any provider SDK (outside `harness/llm/*_provider.py`) |
+| `harness/llm/` | provider SDKs, translation to/from neutral types | tools' meaning, memory, the domain |
+| `project/` | the domain: tools, validators, deliverable, prompt | providers, memory internals |
+| `memory/` | files, locks, versions | who writes or why |
+| `dreaming/` | transcripts, memory, consolidation rules | the project's tools (dreaming agents never get them) |
+| `evals/` | datasets, fixtures, judge | how the agent works inside |
+
+## Why history is append-only
+
+Current reasoning models attach signed reasoning to their turns (Anthropic thinking signatures, OpenAI
+reasoning items, Gemini thought signatures). Editing or dropping earlier turns breaks them, and full
+rewrites of context lose detail (ACE's "context collapse"). So the loop only appends; long tool output is
+clipped *before* it enters history, with the full text saved to `runs/<id>/tool_outputs/`. Server-side
+clearing (Anthropic `context_editing`) is available as an opt-in.
+
+## Stop conditions
+
+`done` (gates passed) · `gate_failed` (feedback rounds exhausted) · `loop_detected` (same call
+2 × `loop_repeat_limit` times) · `refusal` · `max_turns`.

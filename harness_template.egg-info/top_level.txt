@@ -1,6 +1,0 @@
-dreaming
-evals
-harness
-memory
-memory_store
-project

@@ -8,3 +8,5 @@ evals/results/
 memory_store/.versions/
 *.lock
 .dreaming_state.json
+*.egg-info/
+.pytest_cache/

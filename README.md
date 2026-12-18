@@ -302,6 +302,6 @@ simulated user, a Meta-Harness outer loop, more providers, and hosted memory.
 
 - [`docs/architecture.md`](docs/architecture.md): data flow, layer boundaries, why history is append-only
 - [`docs/adapting.md`](docs/adapting.md): step-by-step adaptation and checklist
-- [`docs/prompting.md`](docs/prompting.md): which prompt rule comes from which source
+- [`docs/prompting.md`](docs/prompting.md): the rules every prompt follows, and what is enforced in code instead
 - [`docs/providers.md`](docs/providers.md): neutral contract, per-provider mapping, adding a provider
 - [`docs/extending.md`](docs/extending.md): what was left out on purpose, and where it plugs in

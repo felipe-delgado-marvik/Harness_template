@@ -19,6 +19,7 @@ from harness.project import TaskSpec, load_project
 from harness.tools import ToolRegistry
 from harness.tools.repair import LoopDetector
 from harness.tracing import Tracer, new_run_dir
+from harness.validators import ResponseValidator
 from memory import MemoryStore, memory_tools
 
 MEMORY_GUIDANCE = Path(__file__).resolve().parent.parent / "memory" / "prompts" / "guidance.md"
@@ -41,6 +42,7 @@ class RunResult:
     run_dir: Path
     history: list[Turn] = field(default_factory=list, repr=False)
     error: str | None = None
+    reply: str = ""
 
     def summary(self) -> dict:
         return {"status": self.status, "error": self.error, "turns": self.turns, "usage": asdict(self.usage),
@@ -48,8 +50,26 @@ class RunResult:
                 "run_dir": str(self.run_dir)}
 
 
+def _response_gate(reply: str, validators: list[ResponseValidator], tracer: Tracer) -> GateResult:
+    errors: list[str] = []
+    for v in validators:
+        try:
+            errors.extend(v(reply))
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"validator {getattr(v, '__name__', v)} crashed: {type(e).__name__}: {e}")
+    ok = not errors
+    message = "" if ok else "Your reply fails these checks. Fix every item and answer again:\n" + \
+        "\n".join(f"{i}. {e}" for i, e in enumerate(errors, 1))
+    tracer.event("gate", name="response", ok=ok, message=message)
+    return GateResult(ok, message)
+
+
 def _gates(spec: TaskSpec, validators: list[Validator], cfg: HarnessConfig, tracer: Tracer,
-           since: float) -> GateResult:
+           since: float, reply: str = "", response_validators: list[ResponseValidator] | None = None) -> GateResult:
+    if response_validators and cfg.gates.validation:
+        resp_gate = _response_gate(reply, response_validators, tracer)
+        if not resp_gate.ok:
+            return resp_gate
     if spec.deliverable is None:
         return GateResult(True)
     if cfg.gates.landing:
@@ -65,10 +85,14 @@ def _gates(spec: TaskSpec, validators: list[Validator], cfg: HarnessConfig, trac
 
 
 def run_agent(task: str, *, system: str, memory_context: str | None, registry: ToolRegistry, spec: TaskSpec,
-              validators: list[Validator], llm: LLMClient, cfg: HarnessConfig, tracer: Tracer) -> RunResult:
+              validators: list[Validator], llm: LLMClient, cfg: HarnessConfig, tracer: Tracer,
+              history: list[Turn] | None = None,
+              response_validators: list[ResponseValidator] | None = None) -> RunResult:
+    """Run the agent on `task` (a new user message), optionally continuing an earlier conversation."""
     ctx = ContextManager(cfg)
     tools = [ToolSpec(s["name"], s["description"], s["input_schema"]) for s in registry.schemas()]
-    turns: list[Turn] = [Turn("user", [text_block(task)])]
+    turns: list[Turn] = list(history or []) + [Turn("user", [text_block(task)])]
+    reply = ""
     detector = LoopDetector(cfg.loop_repeat_limit)
     usage = Usage()
     status: Status = "max_turns"
@@ -85,6 +109,9 @@ def run_agent(task: str, *, system: str, memory_context: str | None, registry: T
                          usage=asdict(resp.usage), model=resp.model)
             if resp.blocks or resp.native:  # empty assistant turns are rejected by providers on replay
                 turns.append(resp.turn())
+            texts = [b["text"] for b in resp.blocks if b["type"] == "text"]
+            if texts:
+                reply = "\n".join(texts)
 
             if resp.stop_reason == "refusal":
                 status = "refusal"
@@ -123,7 +150,8 @@ def run_agent(task: str, *, system: str, memory_context: str | None, registry: T
             if resp.stop_reason == "pause":
                 continue
 
-            gate = _gates(spec, validators, cfg, tracer, since=started)
+            gate = _gates(spec, validators, cfg, tracer, since=started, reply=reply,
+                          response_validators=response_validators)
             if gate.ok:
                 status = "done"
                 break
@@ -139,7 +167,7 @@ def run_agent(task: str, *, system: str, memory_context: str | None, registry: T
 
     deliverable = spec.deliverable if status == "done" and spec.deliverable else None
     result = RunResult(status, turn_no, usage, estimate_cost(usage, llm.model, cfg.prices), deliverable,
-                       tracer.run_dir, turns, error)
+                       tracer.run_dir, turns, error, reply)
     tracer.save_transcript([t.to_dict() for t in turns])
     tracer.save_result(result.summary())
     tracer.event("run_end", **result.summary())

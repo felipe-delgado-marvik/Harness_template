@@ -10,3 +10,4 @@ memory_store/.versions/
 .dreaming_state.json
 *.egg-info/
 .pytest_cache/
+docs/superpowers/

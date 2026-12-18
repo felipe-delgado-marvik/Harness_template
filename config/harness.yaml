@@ -36,16 +36,22 @@ gates:
   validation: true                # project validators must pass
   max_feedback_rounds: 2
 
+# Paths may use {org} and {user}: every run is for a Principal (default/default for single-user projects).
 memory:
   enabled: true
-  path: memory_store
-  access: read_only               # regular sessions read; dreaming writes
-  inject_index: true              # put _index.md in the system prompt
+  path: memory_store/{org}/users/{user}      # personal store; regular sessions read, dreaming writes
+  shared_paths:                              # always read-only for agents; curated by people
+    - memory_store/{org}/shared
+  access: read_only
+  inject_index: true                         # put each store's _index.md in the system prompt
 
 paths:
   workspace: workspace
   output: output
-  runs: runs
+  runs: runs/{org}/{user}
+
+sessions:
+  path: sessions/{org}/{user}                # chat sessions (JSON), one file per session
 
 # USD per 1M tokens, used for cost reporting only.
 prices:

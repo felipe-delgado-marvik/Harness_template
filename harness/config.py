@@ -45,7 +45,8 @@ class GatesCfg(_Strict):
 
 class MemoryCfg(_Strict):
     enabled: bool = True
-    path: str = "memory_store"
+    path: str = "memory_store/{org}/users/{user}"          # personal store; only dreaming writes it
+    shared_paths: list[str] = Field(default_factory=lambda: ["memory_store/{org}/shared"])  # always read-only
     access: Literal["read_only", "read_write"] = "read_only"
     inject_index: bool = True
 
@@ -53,7 +54,11 @@ class MemoryCfg(_Strict):
 class PathsCfg(_Strict):
     workspace: str = "workspace"
     output: str = "output"
-    runs: str = "runs"
+    runs: str = "runs/{org}/{user}"
+
+
+class SessionsCfg(_Strict):
+    path: str = "sessions/{org}/{user}"
 
 
 class PriceCfg(_Strict):
@@ -71,6 +76,7 @@ class HarnessConfig(_Strict):
     gates: GatesCfg = Field(default_factory=GatesCfg)
     memory: MemoryCfg = Field(default_factory=MemoryCfg)
     paths: PathsCfg = Field(default_factory=PathsCfg)
+    sessions: SessionsCfg = Field(default_factory=SessionsCfg)
     prices: dict[str, PriceCfg] = Field(default_factory=dict)
 
 

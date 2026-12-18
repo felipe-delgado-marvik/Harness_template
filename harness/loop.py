@@ -18,6 +18,9 @@ from harness.project import TaskSpec, load_project
 from harness.tools import ToolRegistry
 from harness.tools.repair import LoopDetector
 from harness.tracing import Tracer, new_run_dir
+from memory import MemoryStore, memory_tools
+
+MEMORY_GUIDANCE = Path(__file__).resolve().parent.parent / "memory" / "prompts" / "guidance.md"
 
 Status = Literal["done", "gate_failed", "max_turns", "loop_detected", "refusal"]
 
@@ -133,6 +136,11 @@ def run_session(task: str, cfg: HarnessConfig, llm: LLMClient | None = None) -> 
     tracer = Tracer(new_run_dir(Path(cfg.paths.runs)))
     tools = list(project.tools)
     guidance = memory_index = None
+    if cfg.memory.enabled:
+        store = MemoryStore(cfg.memory.path, cfg.memory.access)
+        tools += memory_tools(store)
+        guidance = MEMORY_GUIDANCE.read_text()
+        memory_index = store.index()
     system = ctx.system_text(project.system_prompt, guidance)
     tracer.event("session_start", task=task, project=project.name, provider=llm.provider, model=llm.model)
     return run_agent(task, system=system, memory_context=ctx.memory_context(memory_index),

@@ -15,6 +15,7 @@ from harness.gates import GateResult, Validator, landing_gate, validation_gate
 from harness.llm import LLMClient, ToolSpec, Turn, Usage, make_llm
 from harness.llm.base import text_block, tool_result_block
 from harness.llm.cost import estimate_cost
+from harness.principal import Principal, for_principal
 from harness.project import TaskSpec, load_project
 from harness.tools import ToolRegistry
 from harness.tools.repair import LoopDetector
@@ -174,21 +175,39 @@ def run_agent(task: str, *, system: str, memory_context: str | None, registry: T
     return result
 
 
-def run_session(task: str, cfg: HarnessConfig, llm: LLMClient | None = None) -> RunResult:
-    """One regular session: project tools, read-only memory, gates, full trace."""
+def open_memory(cfg: HarnessConfig, personal_access: str, write_filter=None) -> dict[str, MemoryStore]:
+    """Personal store (given access) + shared stores (always read-only). Paths must be resolved."""
+    stores = {"personal": MemoryStore(cfg.memory.path, personal_access, write_filter=write_filter)}
+    for i, path in enumerate(cfg.memory.shared_paths):
+        name = Path(path).name or f"shared{i}"
+        key = f"shared:{name}" if f"shared:{name}" not in stores else f"shared:{name}{i}"
+        stores[key] = MemoryStore(path, "read_only")
+    return stores
+
+
+def prepare(cfg: HarnessConfig, principal: Principal, chat: bool = False):
+    """Resolve paths for a principal and assemble project, tools, system prompt and memory context."""
+    cfg = for_principal(cfg, principal)
     project = load_project(cfg)
-    llm = llm or make_llm(cfg.models.agent, cfg.max_tokens)
     ctx = ContextManager(cfg)
-    tracer = Tracer(new_run_dir(Path(cfg.paths.runs)))
     tools = list(project.tools)
-    guidance = memory_index = None
+    guidance, indexes = None, None
     if cfg.memory.enabled:
-        store = MemoryStore(cfg.memory.path, cfg.memory.access)
-        tools += memory_tools(store)
+        stores = open_memory(cfg, cfg.memory.access)
+        tools += memory_tools(stores)
         guidance = MEMORY_GUIDANCE.read_text()
-        memory_index = store.index()
-    system = ctx.system_text(project.system_prompt, guidance)
-    tracer.event("session_start", task=task, project=project.name, provider=llm.provider, model=llm.model)
-    return run_agent(task, system=system, memory_context=ctx.memory_context(memory_index),
-                     registry=ToolRegistry(tools), spec=project.spec, validators=project.validators,
-                     llm=llm, cfg=cfg, tracer=tracer)
+        indexes = {scope: store.index() for scope, store in stores.items()}
+    base = (project.chat_system_prompt or project.system_prompt) if chat else project.system_prompt
+    return cfg, project, ToolRegistry(tools), ctx.system_text(base, guidance), ctx.memory_context(indexes)
+
+
+def run_session(task: str, cfg: HarnessConfig, llm: LLMClient | None = None,
+                principal: Principal = Principal()) -> RunResult:
+    """One task session: project tools, read-only memory, gates, full trace."""
+    cfg, project, registry, system, memory_context = prepare(cfg, principal)
+    llm = llm or make_llm(cfg.models.agent, cfg.max_tokens)
+    tracer = Tracer(new_run_dir(Path(cfg.paths.runs)))
+    tracer.event("session_start", task=task, project=project.name, provider=llm.provider, model=llm.model,
+                 principal=str(principal))
+    return run_agent(task, system=system, memory_context=memory_context, registry=registry, spec=project.spec,
+                     validators=project.validators, llm=llm, cfg=cfg, tracer=tracer)

@@ -1,3 +1,4 @@
+from tests.conftest import REPO
 import pytest
 from pydantic import ValidationError
 
@@ -32,5 +33,5 @@ def test_unknown_key_rejected(tmp_path):
 
 
 def test_repo_config_loads():
-    cfg = load_config("config/harness.yaml")
+    cfg = load_config(REPO / "config/harness.yaml")
     assert cfg.project_module == "project"

@@ -16,7 +16,7 @@ import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Callable, Literal, Protocol
 
 MAX_BYTES = 100_000          # Managed Agents limit per memory (~25k tokens)
 INDEX = "_index.md"
@@ -46,10 +46,13 @@ class MemoryBackend(Protocol):
 
 
 class MemoryStore:
-    def __init__(self, root: Path | str, access: Literal["read_only", "read_write"] = "read_only"):
+    def __init__(self, root: Path | str, access: Literal["read_only", "read_write"] = "read_only",
+                 write_filter: Callable[[str], str] | None = None):
         self.root = Path(root)
         self.access = access
-        self.root.mkdir(parents=True, exist_ok=True)
+        self.write_filter = write_filter  # e.g. a project's redactor; applied to every write
+        if access == "read_write":
+            self.root.mkdir(parents=True, exist_ok=True)
 
     # -- helpers -----------------------------------------------------------
     def _resolve(self, path: str) -> Path:
@@ -79,6 +82,8 @@ class MemoryStore:
                 fcntl.flock(fh, fcntl.LOCK_UN)
 
     def _atomic_write(self, target: Path, rel: str, content: str) -> None:
+        if self.write_filter is not None:
+            content = self.write_filter(content)
         if len(content.encode()) > MAX_BYTES:
             raise ValueError(f"Memory file {rel} would exceed {MAX_BYTES} bytes; split it into smaller linked files.")
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -94,6 +99,8 @@ class MemoryStore:
 
     # -- API ---------------------------------------------------------------
     def list(self) -> list[str]:
+        if not self.root.is_dir():
+            return []
         root = self.root.resolve()
         return sorted(
             str(p.relative_to(root)) for p in root.rglob("*.md")

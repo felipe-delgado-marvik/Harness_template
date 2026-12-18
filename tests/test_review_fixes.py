@@ -1,3 +1,4 @@
+from tests.conftest import REPO
 """Regression tests for findings from the final whole-branch review."""
 import json
 import os
@@ -68,7 +69,7 @@ def test_memory_write_new_file_requires_absent(tmp_path):
 
 # --- Important 3: provider swap with the shipped YAML -------------------------------
 def test_shipped_yaml_swaps_to_openai_and_gemini():
-    cfg = load_config("config/harness.yaml")
+    cfg = load_config(REPO / "config/harness.yaml")
     turns = [Turn("user", [text_block("q")])]
     o = cfg.models.agent.model_copy(update={"provider": "openai", "model": "gpt-x"})
     rec = Recorder(Obj(output=[], status="completed", incomplete_details=None,

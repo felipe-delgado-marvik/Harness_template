@@ -33,6 +33,17 @@ def scoped(template: str, principal: Principal) -> Path:
     return Path(template.format(org=principal.org, user=principal.user))
 
 
+def for_principal(cfg, principal: Principal):
+    """A copy of the config with every {org}/{user} path template filled in."""
+    c = cfg.model_copy(deep=True)
+    fill = lambda t: str(scoped(t, principal))  # noqa: E731
+    c.memory.path = fill(c.memory.path)
+    c.memory.shared_paths = [fill(p) for p in c.memory.shared_paths]
+    c.paths.workspace, c.paths.output, c.paths.runs = fill(c.paths.workspace), fill(c.paths.output), fill(c.paths.runs)
+    c.sessions.path = fill(c.sessions.path)
+    return c
+
+
 def discover_principals(template: str) -> list[Principal]:
     """Principals that have a directory matching the template (e.g. runs/{org}/{user})."""
     if not _PLACEHOLDER.search(template):

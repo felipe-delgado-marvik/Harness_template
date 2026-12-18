@@ -18,13 +18,20 @@ from harness.sessions import FileSessionStore, SessionStore
 from harness.tracing import Tracer, new_run_dir
 
 
+UNVERIFIED_REPLY = ("I couldn't produce an answer that passes the checks for this question "
+                    "(status: {status}). Please rephrase it or narrow it down.")
+
+
 @dataclass
 class ChatResult:
+    """`reply` is what to show the user. If the reply did not pass the gates (`verified` is False),
+    it is a fixed fallback; the rejected text stays in the run trace and the session history."""
     session_id: str
     reply: str
     status: str
     run_dir: Path
     cost_usd: float = 0.0
+    verified: bool = True
 
 
 def chat_turn(message: str, cfg: HarnessConfig, principal: Principal = Principal(), session_id: str | None = None,
@@ -34,8 +41,8 @@ def chat_turn(message: str, cfg: HarnessConfig, principal: Principal = Principal
     record = store.load(principal, session_id) if session_id else store.create(principal)
     llm = llm or make_llm(rcfg.models.agent, rcfg.max_tokens)
     tracer = Tracer(new_run_dir(Path(rcfg.paths.runs), prefix="chat"))
-    (tracer.run_dir / "session.json").write_text(json.dumps(
-        {"session_id": record.id, "principal": str(principal), "history_len": len(record.turns)}))
+    meta = {"session_id": record.id, "principal": str(principal), "history_len": len(record.turns), "saved": False}
+    (tracer.run_dir / "session.json").write_text(json.dumps(meta))
     tracer.event("session_start", task=message, project=project.name, provider=llm.provider, model=llm.model,
                  principal=str(principal), session_id=record.id, mode="chat")
     result = run_agent(message, history=record.turns, system=system, memory_context=memory_context,
@@ -43,4 +50,8 @@ def chat_turn(message: str, cfg: HarnessConfig, principal: Principal = Principal
                        response_validators=project.response_validators, llm=llm, cfg=rcfg, tracer=tracer)
     record.turns = result.history
     store.save(record)  # raises SessionConflict if another request saved this session meanwhile
-    return ChatResult(record.id, result.reply, result.status, result.run_dir, result.cost_usd)
+    # only a saved turn is part of the conversation; dreaming ignores runs that lost a conflict
+    (tracer.run_dir / "session.json").write_text(json.dumps({**meta, "saved": True}))
+    verified = result.status == "done"
+    shown = result.reply if verified else UNVERIFIED_REPLY.format(status=result.status)
+    return ChatResult(record.id, shown, result.status, result.run_dir, result.cost_usd, verified)

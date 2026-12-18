@@ -124,7 +124,7 @@ uv run python -m harness run "Write a brief on the sources in the workspace."
 ```
 
 It prints a summary with the status, number of turns, token usage and run directory. The
-deliverable lands in `output/brief.md`, and everything that happened is saved in
+deliverable lands in `output/<org>/<user>/brief.md`, and everything that happened is saved in
 `runs/<org>/<user>/<run-id>/` (`runs/default/default/...` unless you pass `--org`/`--user`):
 
 | File | Contents |
@@ -158,6 +158,10 @@ prompt, checks the reply with the project's response validators (and sends speci
 check fails), then saves the session. Sessions live in `sessions/<org>/<user>/<id>.json`. Saves use a
 version check, so two requests on the same session can't silently overwrite each other; the second gets
 `SessionConflict`.
+
+If the reply still fails the checks once the feedback rounds run out, `chat_turn` doesn't return it:
+`reply` holds a fixed "couldn't verify" message and `verified` is `False`. The rejected text stays in the
+trace for debugging.
 
 In code (for a web API, a Slack bot, etc.):
 

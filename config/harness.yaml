@@ -47,7 +47,7 @@ memory:
 
 paths:
   workspace: workspace
-  output: output
+  output: output/{org}/{user}                # deliverables of task mode, per user
   runs: runs/{org}/{user}
 
 sessions:

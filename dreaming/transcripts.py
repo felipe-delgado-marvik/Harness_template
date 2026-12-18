@@ -18,9 +18,14 @@ def load_state(state_file: Path) -> dict:
     return state
 
 
-def session_of(transcript: Path) -> str | None:
+def session_meta(transcript: Path) -> dict | None:
     meta = Path(transcript).parent / "session.json"
-    return json.loads(meta.read_text()).get("session_id") if meta.is_file() else None
+    return json.loads(meta.read_text()) if meta.is_file() else None
+
+
+def session_of(transcript: Path) -> str | None:
+    meta = session_meta(transcript)
+    return meta.get("session_id") if meta else None
 
 
 def find_new_transcripts(runs_root: Path, state_file: Path) -> list[Path]:

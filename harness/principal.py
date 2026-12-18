@@ -10,7 +10,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+SLUG = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+RUN_DIR = re.compile(r"(run|chat|dream)-\d{8}-\d{6}-[0-9a-f]{4}")  # a run folder, never a principal
 _PLACEHOLDER = re.compile(r"\{(org|user)\}")
 
 
@@ -21,7 +22,7 @@ class Principal:
 
     def __post_init__(self) -> None:
         for name, value in (("org", self.org), ("user", self.user)):
-            if not isinstance(value, str) or not SLUG.match(value):
+            if not isinstance(value, str) or not SLUG.fullmatch(value):
                 raise ValueError(f"Invalid {name} id {value!r}: use 1-64 chars of a-z, 0-9, '_' or '-'.")
 
     def __str__(self) -> str:
@@ -56,7 +57,7 @@ def discover_principals(template: str) -> list[Principal]:
     found = set()
     for path in glob.glob(pattern):
         m = regex.match(path)
-        if not m or not Path(path).is_dir():
+        if not m or not Path(path).is_dir() or any(RUN_DIR.fullmatch(v) for v in m.groupdict().values()):
             continue
         try:
             found.add(Principal(org=m.groupdict().get("org", "default"), user=m.groupdict().get("user", "default")))

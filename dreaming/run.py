@@ -21,7 +21,7 @@ from pydantic import BaseModel
 
 from dreaming.rules import LintReport, lint_report
 from dreaming.transcripts import (find_new_transcripts, load_state, mark_processed, render_transcript,
-                                  session_of)
+                                  session_meta)
 from harness.config import HarnessConfig
 from harness.llm import LLMClient, make_llm
 from harness.loop import RunResult, run_agent
@@ -65,17 +65,25 @@ def _transcript_tool(job: _Job) -> Tool:
 
 
 def _jobs(pending: list[Path], state: dict) -> list[_Job]:
-    """One job per plain run; one job per chat session (its newest transcript)."""
+    """One job per plain run; one job per chat session: its newest *saved* transcript.
+
+    Runs that lost a save conflict (saved: false) are never analyzed; they are settled with the session.
+    "Newest" is the longest saved history, then the latest file, never the run name (ids are only
+    second-resolution plus a random suffix).
+    """
     by_session: dict[str, list[Path]] = {}
     jobs = []
     for p in pending:
-        sid = session_of(p)
-        if sid is None:
+        meta = session_meta(p)
+        if meta is None:
             jobs.append(_Job(p, None, 0, [p], len(json.loads(p.read_text()))))
         else:
-            by_session.setdefault(sid, []).append(p)
+            by_session.setdefault(meta["session_id"], []).append(p)
     for sid, paths in by_session.items():
-        newest = sorted(paths, key=lambda q: q.parent.name)[-1]
+        saved = [q for q in paths if session_meta(q).get("saved", True)]
+        if not saved:
+            continue  # nothing the user actually got yet; settle these with the next saved turn
+        newest = max(saved, key=lambda q: (session_meta(q).get("history_len", 0), q.stat().st_mtime))
         total = len(json.loads(newest.read_text()))
         jobs.append(_Job(newest, sid, state["analyzed_turns"].get(sid, 0), paths, total))
     return sorted(jobs, key=lambda j: j.path.parent.name)
@@ -138,9 +146,10 @@ def dream_principal(cfg: HarnessConfig, principal: Principal, llm: LLMClient | N
 
 
 def dream(cfg: HarnessConfig, llm: LLMClient | None = None, principal: Principal | None = None,
-          batch_size: int = 20, dry_run: bool = False) -> DreamReport:
-    """Dream for one principal, or for every principal that has runs."""
-    principals = [principal] if principal else discover_principals(cfg.paths.runs)
+          batch_size: int = 20, dry_run: bool = False, org: str | None = None) -> DreamReport:
+    """Dream for one principal, or for every principal that has runs (optionally only in one org)."""
+    principals = [principal] if principal else [
+        p for p in discover_principals(cfg.paths.runs) if org is None or p.org == org]
     reports = {str(p): dream_principal(cfg, p, llm, batch_size, dry_run) for p in principals}
     single = next(iter(reports.values())) if len(reports) == 1 else None
     return DreamReport(

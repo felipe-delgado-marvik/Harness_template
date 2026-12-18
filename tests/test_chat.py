@@ -53,5 +53,5 @@ def test_run_meta_written(tmp_path):
     cfg = _cfg(tmp_path)
     r = chat_turn("q", cfg, principal=A, llm=FakeLLM([reply("a")]))
     meta = json.loads((r.run_dir / "session.json").read_text())
-    assert meta == {"session_id": r.session_id, "principal": "acme/alice", "history_len": 0}
+    assert meta == {"session_id": r.session_id, "principal": "acme/alice", "history_len": 0, "saved": True}
     assert str(r.run_dir).startswith(str(tmp_path / "runs/acme/alice"))

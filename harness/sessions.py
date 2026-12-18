@@ -86,7 +86,10 @@ class FileSessionStore:
         path = self._path(principal, session_id)
         if not path.is_file():
             raise KeyError(f"No session {session_id!r} for {principal}")
-        return SessionRecord.from_dict(json.loads(path.read_text()))
+        record = SessionRecord.from_dict(json.loads(path.read_text()))
+        if record.principal != principal:  # also guards configs whose session path is shared
+            raise KeyError(f"No session {session_id!r} for {principal}")
+        return record
 
     def save(self, record: SessionRecord) -> SessionRecord:
         path = self._path(record.principal, record.id)

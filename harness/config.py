@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Effort = Literal["low", "medium", "high"]
 
@@ -53,7 +53,7 @@ class MemoryCfg(_Strict):
 
 class PathsCfg(_Strict):
     workspace: str = "workspace"
-    output: str = "output"
+    output: str = "output/{org}/{user}"
     runs: str = "runs/{org}/{user}"
 
 
@@ -78,6 +78,18 @@ class HarnessConfig(_Strict):
     paths: PathsCfg = Field(default_factory=PathsCfg)
     sessions: SessionsCfg = Field(default_factory=SessionsCfg)
     prices: dict[str, PriceCfg] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _per_user_paths_are_scoped(self) -> "HarnessConfig":
+        """If runs are per user, everything else a user owns must be too, or users silently share it."""
+        if "{user}" in self.paths.runs:
+            unscoped = [name for name, value in (("memory.path", self.memory.path),
+                                                 ("sessions.path", self.sessions.path),
+                                                 ("paths.output", self.paths.output)) if "{user}" not in value]
+            if unscoped:
+                raise ValueError(f"{', '.join(unscoped)} must contain {{user}} when paths.runs does; "
+                                 "otherwise different users share it.")
+        return self
 
 
 def load_config(path: str | Path = "config/harness.yaml") -> HarnessConfig:
